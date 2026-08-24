@@ -226,9 +226,92 @@ User studies on iPhone
 
 **Goal:** Use the application to learn how a real production agent is deployed and operated, rather than treating an LLM call as the entire agent system.
 
-The preferred direction is to evaluate **Amazon Bedrock + Amazon Bedrock AgentCore** for the agent runtime and supporting agent capabilities. AgentCore is modular, so we can adopt Runtime, Memory, Gateway, Identity, Observability, and other capabilities only when the application needs them.
+## AgentCore mental model
 
-### Candidate architecture
+A key architectural principle for this project is:
+
+> **AgentCore provides production-grade agent infrastructure and capabilities; our application owns the agent's behavior, orchestration, domain rules, tools, and evaluation criteria.**
+
+AgentCore Runtime is the environment where our agent code runs. It is **not the LeetCode business logic itself**. We should keep the product behavior in our own code and use AgentCore capabilities where they solve a concrete infrastructure problem.
+
+There are two broad directions:
+
+1. **Managed harness:** use a managed AgentCore harness where AWS provides more of the agent execution loop.
+2. **Code-based agent + AgentCore Runtime:** write and own the agent loop/orchestration and use AgentCore Runtime as the production execution environment.
+
+For this learning project, the preferred direction is **code-based agent + AgentCore Runtime** because it exposes the engineering decisions we actually want to learn: orchestration, state, tool boundaries, model calls, policies, error handling, observability, and evaluation.
+
+### Responsibility boundaries
+
+```text
+┌─────────────────────────────────────────────────────────┐
+│                 LEETCODE PRODUCT                       │
+│                                                         │
+│ Coaching policy                                         │
+│ Hint progression                                        │
+│ Solution-leakage rules                                  │
+│ Study/progress rules                                    │
+│ Evaluation criteria                                     │
+│ Domain-specific business logic                          │
+└───────────────────────────┬─────────────────────────────┘
+                            │
+┌───────────────────────────▼─────────────────────────────┐
+│                  OUR AGENT APPLICATION                  │
+│                                                         │
+│ Agent orchestration / loop                             │
+│ Prompt construction                                     │
+│ Model selection                                         │
+│ Tool selection                                          │
+│ State management                                        │
+│ Validation / error handling                             │
+│ Business policies                                       │
+│ Evaluation adapters                                     │
+└───────────────────────────┬─────────────────────────────┘
+                            │
+┌───────────────────────────▼─────────────────────────────┐
+│              BEDROCK / AGENTCORE                       │
+│                                                         │
+│ Bedrock → foundation models                            │
+│ AgentCore Runtime → production execution               │
+│ AgentCore Memory → agent memory                        │
+│ AgentCore Gateway → tools / MCP                        │
+│ AgentCore Identity → agent identity/auth               │
+│ AgentCore Observability → telemetry                     │
+│ AgentCore Evaluations → evaluation infrastructure       │
+└─────────────────────────────────────────────────────────┘
+```
+
+### Recommended agent code structure
+
+Keep the agent application modular rather than putting everything into one `agent.py` file.
+
+```text
+agent/
+├── orchestrator.py          # agent loop / state transitions
+├── prompts/
+│   ├── system.py
+│   └── hint_policy.py
+├── policies/
+│   ├── coaching_policy.py
+│   ├── hint_policy.py
+│   └── solution_leakage.py
+├── tools/
+│   ├── problem_lookup.py
+│   ├── progress.py
+│   └── code_analysis.py
+├── memory/
+│   └── coaching_memory.py
+├── evaluation/
+│   ├── golden_cases.py
+│   └── evaluators.py
+└── observability/
+    ├── tracing.py
+    └── metrics.py
+```
+
+The key lesson is to separate **agent mechanics** from **product/business policy**. AgentCore should not become a dumping ground for application logic.
+
+### Candidate production architecture
 
 ```text
                          iPhone PWA
@@ -266,7 +349,32 @@ The preferred direction is to evaluate **Amazon Bedrock + Amazon Bedrock AgentCo
        Logs + Metrics + Traces + Evaluations
 ```
 
-AgentCore Runtime is specifically intended for deploying and scaling dynamic AI agents and supports open-source agent frameworks and models both inside and outside Amazon Bedrock. AgentCore also provides modular capabilities such as memory, gateway, identity, and observability, which means we can experiment without making the entire application depend on one monolithic agent framework. citeturn0search10
+**Important:** we should not introduce every AgentCore capability on day one. Runtime, Memory, Gateway, Identity, and other services should be adopted incrementally when the application has a real requirement for them.
+
+---
+
+# Agent tools and MCP boundaries
+
+As the agent becomes more capable, we should not give it unrestricted access to backend systems.
+
+Instead, expose narrow, auditable tools:
+
+```text
+Agent
+  │
+  ▼
+Tool boundary / AgentCore Gateway
+  │
+  ├── get_problem()
+  ├── get_user_progress()
+  ├── get_hint_history()
+  ├── save_coaching_event()
+  └── analyze_submission()
+```
+
+The goal is to learn **tool contracts, least privilege, authorization, input validation, idempotency, and failure handling** rather than simply teaching the model how to call arbitrary APIs.
+
+MCP/Gateway should therefore be treated as a controlled boundary between the reasoning layer and application capabilities.
 
 ---
 
@@ -283,7 +391,7 @@ Every coaching session should have identifiers such as:
 ```text
 request_id
 session_id
-user_id_hash / anonymous_user_id
+anonymous_user_id
 problem_id
 agent_version
 prompt_version
@@ -333,27 +441,34 @@ We should capture operational information such as:
 
 We should **not** treat hidden chain-of-thought as an observability requirement. The goal is to record structured decisions, events, tool calls, outcomes, and safe diagnostic metadata—not private internal reasoning.
 
-### AWS observability direction
-
-Amazon Bedrock AgentCore Observability provides production tracing/monitoring and integrates with Amazon CloudWatch. AWS documents metrics, spans, and logs for AgentCore resources and supports OpenTelemetry instrumentation for custom telemetry. citeturn0search0turn0search2
-
-This makes the project a good opportunity to learn the difference between:
+### Observability stack direction
 
 ```text
-Application logging
-        +
-Distributed tracing
-        +
-Metrics
-        +
-LLM/model telemetry
-        +
-Agent evaluation
-        =
-Production AI observability
+Agent application
+      │
+      ├── structured events
+      ├── traces / spans
+      └── metrics
+            │
+            ▼
+       OpenTelemetry
+            │
+            ▼
+     AgentCore / CloudWatch
+            │
+      ┌─────┼──────┐
+      ▼     ▼      ▼
+    Logs  Metrics  Traces
+      │     │      │
+      └─────┼──────┘
+            ▼
+       Dashboards / Alerts
+            │
+            ▼
+        Evaluations
 ```
 
-AgentCore's current observability model exposes agent/session/trace views and can correlate agent execution telemetry in CloudWatch. citeturn0search3turn0search8
+The important lesson is that **application logging, distributed tracing, model telemetry, and agent evaluation are different things**. We want all of them, with clear ownership and correlation.
 
 ---
 
@@ -404,7 +519,7 @@ Metrics we eventually want:
 - Model latency.
 - Tool latency.
 - Database latency.
-.
+
 ### Cost
 
 - Tokens/request.
@@ -491,9 +606,7 @@ This section is intentionally kept in the README so a future work session can re
 
 **Last planning session:** August 23, 2026
 
-**Current state:** The client-side MVP exists and is functional. Phase 1 is the immediate implementation priority. We also decided that observability and production-agent engineering should be part of the project from the beginning, rather than something added after the agent is complete.
-
-**Product direction:** Build LeetCode Hint Coach as both a useful study application and a practical production-agent learning project.
+**Current state:** The client-side MVP exists and is functional. Phase 1 is the active implementation phase. The README now also records the intended code-based AgentCore architecture for later phases.
 
 **Immediate next task:** Inspect the user's Google Doc containing the LeetCode problem list and determine its exact structure before implementing the parser/sync service.
 
@@ -501,39 +614,42 @@ This section is intentionally kept in the README so a future work session can re
 
 1. Provide/connect the Google Doc currently used as the source of LeetCode problems.
 2. Confirm that the existing Google Doc should remain the source of truth for the problem list.
-3. Decide/confirm backend hosting when implementation starts. AWS serverless is the current recommendation for the Phase 1 API/data pipeline.
-4. Choose/confirm the Bedrock model for server-side hint generation when we reach that milestone.
-5. When Phase 2 begins, decide how much of the agent should use Bedrock AgentCore Runtime, Memory, Gateway, Identity, and related capabilities based on actual requirements.
-
-**Observability decision:** Do not build an opaque `LLM → response` integration. Every future agent request should have structured telemetry, correlation IDs, model/prompt versions, latency, token/cost information where available, tool events, errors, and evaluation outcomes.
+3. Decide/confirm the backend hosting choice when implementation starts. AWS serverless (API Gateway + Lambda + DynamoDB) is the current recommendation, but this is not locked in.
+4. Choose/confirm the AI provider/model for server-side hint generation when we reach that milestone.
 
 **Do not do yet:**
 
 - Do not redesign the existing PWA unnecessarily.
 - Do not manually add a large number of new questions before the sync pipeline exists.
-- Do not put Google OAuth credentials, AWS credentials, or AI API keys in the client.
+- Do not put Google OAuth credentials or AI API keys in the client.
 - Do not remove URL-based local progress identity; synchronization must preserve existing progress.
-- Do not introduce AgentCore or a multi-agent architecture before we have a concrete use case for it.
-- Do not optimize for infrastructure complexity before proving the end-to-end product flow.
+- Do not introduce AgentCore components before the application has a concrete requirement for them.
 
 **Definition of done for Phase 1:**
 
-A new LeetCode/NeetCode URL added to the Google Doc can be discovered by the sync service, stored in the backend, receive three AI-generated progressive hints, and appear in the iPhone PWA without manually editing `questions.json` — while existing user progress remains intact and the backend emits enough structured telemetry to diagnose failures and latency.
+A new LeetCode/NeetCode URL added to the Google Doc can be discovered by the sync service, stored in the backend, receive three AI-generated progressive hints, and appear in the iPhone PWA without manually editing `questions.json` — while existing user progress remains intact.
 
-**Definition of done for the future agent platform:**
+**Agent architecture decision for later phases:** Prefer a **code-based agent hosted on AgentCore Runtime** so the project teaches the actual orchestration and production-engineering concerns. Keep product/business logic in our own application code; use AgentCore for infrastructure/capabilities such as runtime, memory, gateway, identity, and observability when justified.
 
-The coaching agent can be deployed as a versioned production workload, its model/tool/memory interactions are observable, its responses are evaluated against a regression set, its permissions are constrained, failures degrade safely, and operational cost/latency/quality can be measured.
+**Observability decision:** Instrument the system from the first backend implementation. Every meaningful request should have correlation IDs and structured events so we can eventually connect application behavior, model calls, tool calls, latency, cost, errors, and evaluation outcomes.
 
----
-
-# Run on iPhone
+## Run on iPhone
 
 After GitHub Pages is enabled for this repository, open the deployed site in Safari on the iPhone and choose **Share → Add to Home Screen**.
 
-# Current architecture
+## Architecture
 
 The client is deliberately static today: HTML/CSS/JavaScript plus a JSON question catalog. This keeps the core study experience simple and lets progress stay on-device.
 
-The Phase 1 goal is to evolve this into a static PWA backed by a small authenticated sync/API service. The long-term system should use the Google Docs API to discover problems, a persistent catalog to manage them, and a server-side model integration to generate hints.
+The Phase 1 goal is to evolve this into a static PWA backed by a small authenticated sync/API service. The long-term system should use the Google Docs API to:
 
-The later agent architecture should introduce Bedrock/AgentCore only when the product becomes an actual adaptive coaching agent. At that point, observability, evaluation, identity, memory, tools, and runtime isolation become first-class engineering concerns rather than optional add-ons.
+1. Watch the configured Google Doc for changes.
+2. Fetch the document when it changes.
+3. Extract new/changed LeetCode URLs.
+4. Diff them against the catalog.
+5. Add newly discovered questions while preserving local progress by stable URL.
+6. Generate/store progressive hints server-side.
+7. Expose the adaptive coaching agent through a secure backend boundary.
+8. Emit structured telemetry from the first production-oriented implementation.
+
+Do not put Google OAuth credentials or API secrets in the iPhone/PWA client.
