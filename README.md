@@ -241,6 +241,66 @@ There are two broad directions:
 
 For this learning project, the preferred direction is **code-based agent + AgentCore Runtime** because it exposes the engineering decisions we actually want to learn: orchestration, state, tool boundaries, model calls, policies, error handling, observability, and evaluation.
 
+### AgentCore Runtime compute decision
+
+For the LeetCode Coach agent, the initial and preferred compute platform is **AgentCore Runtime microVMs**.
+
+```text
+                         iPhone PWA
+                             │
+                             │ HTTPS
+                             ▼
+                    ┌──────────────────┐
+                    │ API / Auth Layer │
+                    └────────┬─────────┘
+                             │
+                             ▼
+                 ┌─────────────────────────┐
+                 │ AgentCore Runtime       │
+                 │                         │
+                 │       microVM           │
+                 │                         │
+                 │   LeetCode Coach Agent  │
+                 └────────────┬────────────┘
+                              │
+                    ┌─────────┴─────────┐
+                    ▼                   ▼
+             Amazon Bedrock        Agent Tools
+             Foundation Model      / MCP
+                    │                   │
+                    └─────────┬─────────┘
+                              ▼
+                       Hint / Feedback
+
+                 ─────────────────────────
+                      OBSERVABILITY
+                 ─────────────────────────
+                 OpenTelemetry → CloudWatch
+                 Logs + Metrics + Traces
+```
+
+**Why microVMs first:** the LeetCode Coach is an API-driven, relatively lightweight agent. We do not currently need GPUs, long-running compute, or multiple agents sharing one host. microVMs give us a simple production-oriented execution model while AgentCore manages the runtime lifecycle and isolation.
+
+The project should explicitly treat **microVMs as the default compute choice for the LeetCode Hint Coach agent** unless a later workload demonstrates a concrete reason to change it.
+
+### Future compute comparison
+
+AgentCore Runtime also supports an **Instances** compute model for workloads that need different characteristics, such as GPU-backed or longer-lived managed EC2 capacity. We should learn this only when the product creates a real requirement for it.
+
+```text
+AgentCore Runtime
+       │
+       ├── microVMs  ← LeetCode Coach default
+       │      └── lightweight, API-driven sessions
+       │
+       └── Instances ← future experiment
+              ├── GPU / accelerator workloads
+              ├── longer-lived compute
+              └── multiple agents sharing capacity
+```
+
+This is a learning decision, not a permanent infrastructure constraint. If we later add a code-execution sandbox, heavyweight code analysis, or a multi-agent workload, we can evaluate whether Instances are justified.
+
 ### Responsibility boundaries
 
 ```text
@@ -328,7 +388,7 @@ The key lesson is to separate **agent mechanics** from **product/business policy
               │                              │
               │        Coach Agent           │
               │                              │
-              │ Runtime                      │
+              │ Runtime → microVM            │
               │ Memory (when needed)         │
               │ Gateway / Tools (when needed)│
               │ Identity / Policy            │
@@ -586,7 +646,7 @@ The project should progressively expose us to the following technologies and con
 | API | API Gateway / Lambda or equivalent | Secure backend boundary |
 | Database | DynamoDB | Serverless persistence and access patterns |
 | Model | Amazon Bedrock | Managed foundation-model access |
-| Agent runtime | Bedrock AgentCore Runtime | Production agent hosting |
+| Agent runtime | Bedrock AgentCore Runtime (microVM first) | Production agent hosting and isolation |
 | Agent memory | AgentCore Memory | Context across interactions when justified |
 | Tools | AgentCore Gateway / MCP | Controlled agent tool access |
 | Identity | AgentCore Identity + IAM | Authentication and authorization |
@@ -629,7 +689,9 @@ This section is intentionally kept in the README so a future work session can re
 
 A new LeetCode/NeetCode URL added to the Google Doc can be discovered by the sync service, stored in the backend, receive three AI-generated progressive hints, and appear in the iPhone PWA without manually editing `questions.json` — while existing user progress remains intact.
 
-**Agent architecture decision for later phases:** Prefer a **code-based agent hosted on AgentCore Runtime** so the project teaches the actual orchestration and production-engineering concerns. Keep product/business logic in our own application code; use AgentCore for infrastructure/capabilities such as runtime, memory, gateway, identity, and observability when justified.
+**Agent architecture decision for later phases:** Prefer a **code-based agent hosted on AgentCore Runtime using microVM compute** so the project teaches the actual orchestration and production-engineering concerns. Keep product/business logic in our own application code; use AgentCore for infrastructure/capabilities such as runtime, memory, gateway, identity, and observability when justified.
+
+**Compute decision:** The LeetCode Coach agent should initially run on **AgentCore Runtime microVMs**. Do not move to AgentCore Instances unless a later workload creates a concrete need such as GPU-backed computation, long-lived compute, or multiple agents sharing managed capacity.
 
 **Observability decision:** Instrument the system from the first backend implementation. Every meaningful request should have correlation IDs and structured events so we can eventually connect application behavior, model calls, tool calls, latency, cost, errors, and evaluation outcomes.
 
@@ -651,5 +713,3 @@ The Phase 1 goal is to evolve this into a static PWA backed by a small authentic
 6. Generate/store progressive hints server-side.
 7. Expose the adaptive coaching agent through a secure backend boundary.
 8. Emit structured telemetry from the first production-oriented implementation.
-
-Do not put Google OAuth credentials or API secrets in the iPhone/PWA client.
