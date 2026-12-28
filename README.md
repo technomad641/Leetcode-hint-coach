@@ -14,7 +14,6 @@ It is also a testbed for production AI-agent engineering on Amazon Bedrock and A
 - Direct links to each NeetCode problem.
 - Installable on iPhone as a Home Screen web app (PWA).
 - Offline app shell through a service worker.
-- GitHub Pages deployment through GitHub Actions.
 
 ## Run it
 
@@ -25,7 +24,7 @@ python3 -m http.server 8000
 # open http://localhost:8000
 ```
 
-On iPhone, open the GitHub Pages deployment in Safari and choose **Share → Add to Home Screen**. The service worker keeps the app shell available offline.
+On iPhone, open the live copy, published to GitHub Pages from the `leetcode-hint-coach/` folder of [neetcode-submissions](https://github.com/technomad641/neetcode-submissions), in Safari and choose **Share → Add to Home Screen**. The service worker keeps the app shell available offline.
 
 ## How it works
 
@@ -37,7 +36,6 @@ The client is deliberately static today: HTML/CSS/JavaScript plus a JSON questio
 | `app.js` | Study flow, hint reveal, progress and review queue (state in `localStorage`) |
 | `questions.json` | The problem catalog: links plus three progressive hints each |
 | `sw.js`, `manifest.json` | Offline app shell and Home Screen install |
-| `.github/workflows/pages.yml` | Deploys to GitHub Pages on push to `main` |
 
 ## Where it's going
 
