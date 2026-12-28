@@ -679,9 +679,7 @@ A new LeetCode/NeetCode URL added to the Google Doc can be discovered by the syn
 
 **Observability decision:** Instrument the system from the first backend implementation. Every meaningful request should have correlation IDs and structured events so we can eventually connect application behavior, model calls, tool calls, latency, cost, errors, and evaluation outcomes.
 
-
 ## Future architecture
-
 
 The Phase 1 goal is to evolve this into a static PWA backed by a small authenticated sync/API service. The long-term system should use the Google Docs API to:
 
